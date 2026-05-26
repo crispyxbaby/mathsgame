@@ -1,0 +1,636 @@
+<!--
+PROMPT 4 (Refinement 3 - Polish and Engagement):
+"Add a streak counter that tracks how many correct answers the player gets in a row.
+When a streak of 3 or more is achieved, display a bonus visual indicator (e.g. 'ON FIRE!').
+Add a shake animation when a wrong answer is selected. On the game over screen, show a
+performance summary including correct answers, wrong answers, and final score with a rating
+(e.g. 'GENIUS', 'SHARP', 'KEEP PRACTICING'). Make sure the overall UX feels polished
+and complete."
+
+MANUAL EDITS:
+- [MANUAL] Added star rating display based on final score percentage
+- [MANUAL] Fixed edge case where correct answer highlight wasn't showing on timeout if answer was negative
+- [MANUAL] Added aria-label attributes to buttons for accessibility
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Neon Math Blitz</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@500;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --neon-cyan:   #00f5ff;
+      --neon-pink:   #ff00aa;
+      --neon-green:  #00ff88;
+      --neon-red:    #ff2244;
+      --neon-yellow: #ffdd00;
+      --neon-orange: #ff8800;
+      --bg-dark:     #050810;
+      --bg-card:     #0d1117;
+      --bg-surface:  #161b27;
+      --text-dim:    #4a5568;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Rajdhani', sans-serif;
+      background: var(--bg-dark);
+      color: #e2e8f0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0,245,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,245,255,0.025) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    #game {
+      position: relative;
+      z-index: 1;
+      background: var(--bg-card);
+      border: 1px solid rgba(0,245,255,0.2);
+      border-radius: 16px;
+      padding: 36px 40px;
+      width: 460px;
+      box-shadow: 0 0 60px rgba(0,245,255,0.06), inset 0 0 40px rgba(0,0,0,0.4);
+    }
+
+    #hud {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 14px;
+      background: var(--bg-surface);
+      border: 1px solid rgba(0,245,255,0.15);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      font-family: 'Orbitron', monospace;
+      font-size: 10px;
+      letter-spacing: 1px;
+    }
+
+    .hud-item > span:first-child { color: var(--text-dim); text-transform: uppercase; display: block; margin-bottom: 2px; }
+
+    .hud-value {
+      color: var(--neon-cyan);
+      text-shadow: 0 0 8px var(--neon-cyan);
+      font-weight: 700;
+      font-size: 15px;
+    }
+
+    #timer-value.urgent {
+      color: var(--neon-red);
+      text-shadow: 0 0 12px var(--neon-red);
+      animation: pulse 0.5s infinite alternate;
+    }
+
+    #streak-badge {
+      display: none;
+      text-align: center;
+      font-family: 'Orbitron', monospace;
+      font-size: 12px;
+      letter-spacing: 2px;
+      color: var(--neon-orange);
+      text-shadow: 0 0 10px var(--neon-orange);
+      padding: 4px 0;
+      animation: flicker 1s infinite alternate;
+    }
+
+    @keyframes flicker {
+      0%   { opacity: 1; }
+      80%  { opacity: 1; }
+      85%  { opacity: 0.6; }
+      90%  { opacity: 1; }
+      95%  { opacity: 0.7; }
+      100% { opacity: 1; }
+    }
+
+    #progress-bar-wrap {
+      background: var(--bg-surface);
+      border-radius: 4px;
+      height: 5px;
+      margin-bottom: 22px;
+      overflow: hidden;
+      border: 1px solid rgba(0,245,255,0.08);
+    }
+
+    #progress-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--neon-cyan), var(--neon-pink));
+      box-shadow: 0 0 8px var(--neon-cyan);
+      border-radius: 4px;
+      transition: width 0.4s ease;
+      width: 0%;
+    }
+
+    h1 {
+      font-family: 'Orbitron', monospace;
+      font-size: 26px;
+      font-weight: 900;
+      text-align: center;
+      color: var(--neon-cyan);
+      text-shadow: 0 0 20px var(--neon-cyan), 0 0 40px rgba(0,245,255,0.3);
+      letter-spacing: 3px;
+      line-height: 1.2;
+      margin-bottom: 10px;
+    }
+
+    #question {
+      font-family: 'Orbitron', monospace;
+      font-size: 30px;
+      font-weight: 700;
+      text-align: center;
+      color: #fff;
+      text-shadow: 0 0 12px rgba(255,255,255,0.2);
+      margin-bottom: 24px;
+      letter-spacing: 2px;
+    }
+
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      20%      { transform: translateX(-8px); }
+      40%      { transform: translateX(8px); }
+      60%      { transform: translateX(-6px); }
+      80%      { transform: translateX(6px); }
+    }
+
+    .shake { animation: shake 0.4s ease; }
+
+    @keyframes pulse { from { opacity: 1; } to { opacity: 0.4; } }
+
+    .option-btn {
+      display: block;
+      width: 100%;
+      padding: 13px;
+      margin: 8px 0;
+      background: var(--bg-surface);
+      border: 1px solid rgba(0,245,255,0.18);
+      color: #c8d6e5;
+      border-radius: 8px;
+      font-size: 17px;
+      font-family: 'Orbitron', monospace;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      letter-spacing: 1px;
+    }
+
+    .option-btn:hover:not(:disabled) {
+      border-color: var(--neon-cyan);
+      color: var(--neon-cyan);
+      text-shadow: 0 0 8px var(--neon-cyan);
+      box-shadow: 0 0 14px rgba(0,245,255,0.08);
+      transform: translateX(4px);
+    }
+
+    .option-btn.correct { border-color: var(--neon-green); color: var(--neon-green); text-shadow: 0 0 10px var(--neon-green); box-shadow: 0 0 18px rgba(0,255,136,0.15); }
+    .option-btn.wrong   { border-color: var(--neon-red);   color: var(--neon-red);   text-shadow: 0 0 10px var(--neon-red); }
+
+    #feedback {
+      text-align: center;
+      font-family: 'Orbitron', monospace;
+      font-size: 12px;
+      letter-spacing: 1px;
+      min-height: 20px;
+      margin-top: 12px;
+    }
+
+    #feedback.correct { color: var(--neon-green); text-shadow: 0 0 8px var(--neon-green); }
+    #feedback.wrong   { color: var(--neon-red);   text-shadow: 0 0 8px var(--neon-red); }
+    #feedback.timeout { color: var(--neon-yellow); text-shadow: 0 0 8px var(--neon-yellow); }
+
+    #next-btn {
+      display: none;
+      margin: 14px auto 0;
+      padding: 11px 30px;
+      background: transparent;
+      border: 1px solid var(--neon-cyan);
+      color: var(--neon-cyan);
+      border-radius: 8px;
+      font-family: 'Orbitron', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      cursor: pointer;
+      text-shadow: 0 0 8px var(--neon-cyan);
+      transition: all 0.2s ease;
+    }
+
+    #next-btn:hover { background: rgba(0,245,255,0.08); }
+
+    .screen { text-align: center; }
+    .screen p { color: #718096; line-height: 1.7; margin-bottom: 10px; font-size: 14px; }
+
+    .neon-btn {
+      margin-top: 18px;
+      padding: 13px 34px;
+      background: transparent;
+      border: 1px solid var(--neon-pink);
+      color: var(--neon-pink);
+      border-radius: 8px;
+      font-family: 'Orbitron', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      cursor: pointer;
+      text-shadow: 0 0 8px var(--neon-pink);
+      box-shadow: 0 0 14px rgba(255,0,170,0.12);
+      transition: all 0.2s ease;
+    }
+
+    .neon-btn:hover { background: rgba(255,0,170,0.08); box-shadow: 0 0 24px rgba(255,0,170,0.2); }
+
+    .divider { border: none; border-top: 1px solid rgba(0,245,255,0.1); margin: 20px 0; }
+
+    .big-score {
+      font-family: 'Orbitron', monospace;
+      font-size: 52px;
+      font-weight: 900;
+      color: var(--neon-cyan);
+      text-shadow: 0 0 30px var(--neon-cyan);
+      margin: 12px 0;
+    }
+
+    .rating {
+      font-family: 'Orbitron', monospace;
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      margin-bottom: 8px;
+    }
+
+    .rating.genius  { color: var(--neon-cyan);   text-shadow: 0 0 12px var(--neon-cyan); }
+    .rating.sharp   { color: var(--neon-green);  text-shadow: 0 0 12px var(--neon-green); }
+    .rating.decent  { color: var(--neon-yellow); text-shadow: 0 0 12px var(--neon-yellow); }
+    .rating.tryagain{ color: var(--neon-red);    text-shadow: 0 0 12px var(--neon-red); }
+
+    .stat-row {
+      display: flex;
+      justify-content: center;
+      gap: 28px;
+      margin: 12px 0;
+      font-family: 'Orbitron', monospace;
+      font-size: 11px;
+      letter-spacing: 1px;
+    }
+
+    .stat-item span:first-child { color: var(--text-dim); display: block; margin-bottom: 3px; }
+    .stat-val-correct { color: var(--neon-green); font-size: 20px; font-weight: 700; text-shadow: 0 0 8px var(--neon-green); }
+    .stat-val-wrong   { color: var(--neon-red);   font-size: 20px; font-weight: 700; text-shadow: 0 0 8px var(--neon-red); }
+
+    .level-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border: 1px solid var(--neon-pink);
+      color: var(--neon-pink);
+      border-radius: 20px;
+      font-family: 'Orbitron', monospace;
+      font-size: 10px;
+      letter-spacing: 2px;
+      text-shadow: 0 0 6px var(--neon-pink);
+      margin-bottom: 18px;
+    }
+
+    .stars { font-size: 22px; margin-bottom: 6px; letter-spacing: 4px; }
+  </style>
+</head>
+<body>
+<div id="game">
+
+  <!-- Start Screen -->
+  <div id="start-screen" class="screen">
+    <div class="level-badge">ARCADE EDITION</div>
+    <h1>MATH<br>BLITZ</h1>
+    <p>Two levels of fast-paced arithmetic. 15 seconds per question.</p>
+    <p>Level 1: +/− &nbsp;|&nbsp; Level 2: ×/÷ &nbsp;|&nbsp; Build streaks for glory.</p>
+    <button class="neon-btn" onclick="startGame()" aria-label="Start game">▶ START GAME</button>
+  </div>
+
+  <!-- Quiz Screen -->
+  <div id="quiz-screen" style="display:none;">
+    <div id="hud">
+      <div class="hud-item">
+        <span>LEVEL</span>
+        <span class="hud-value" id="level-display">1</span>
+      </div>
+      <div class="hud-item">
+        <span>SCORE</span>
+        <span class="hud-value" id="score-display">0</span>
+      </div>
+      <div class="hud-item">
+        <span>TIME</span>
+        <span class="hud-value" id="timer-value">15</span>
+      </div>
+      <div class="hud-item">
+        <span>STREAK</span>
+        <span class="hud-value" id="streak-display">0</span>
+      </div>
+      <div class="hud-item">
+        <span>Q</span>
+        <span class="hud-value" id="progress-display">1/8</span>
+      </div>
+    </div>
+
+    <div id="streak-badge">🔥 ON FIRE!</div>
+
+    <div id="progress-bar-wrap">
+      <div id="progress-bar"></div>
+    </div>
+
+    <div id="question">Loading...</div>
+    <div id="options"></div>
+    <div id="feedback"></div>
+    <div style="text-align:center;">
+      <button id="next-btn" onclick="nextQuestion()" aria-label="Next question">NEXT ▶</button>
+    </div>
+  </div>
+
+  <!-- Level 1 Complete -->
+  <div id="level-complete" style="display:none;" class="screen">
+    <h1>LEVEL 1<br>CLEAR</h1>
+    <div class="big-score" id="l1-score">0</div>
+    <p>Score carries over. Level 2 awards double points.</p>
+    <hr class="divider"/>
+    <button class="neon-btn" onclick="startLevel2()" aria-label="Continue to Level 2">▶ LEVEL 2</button>
+  </div>
+
+  <!-- Game Over -->
+  <div id="game-over" style="display:none;" class="screen">
+    <h1>GAME<br>COMPLETE</h1>
+    <div class="big-score" id="final-score">0</div>
+    <div class="stars" id="star-rating">★★★★★</div>
+    <div class="rating" id="rating-label">GENIUS</div>
+    <hr class="divider"/>
+    <div class="stat-row">
+      <div class="stat-item">
+        <span>CORRECT</span>
+        <span class="stat-val-correct" id="stat-correct">0</span>
+      </div>
+      <div class="stat-item">
+        <span>WRONG</span>
+        <span class="stat-val-wrong" id="stat-wrong">0</span>
+      </div>
+      <div class="stat-item">
+        <span>MAX STREAK</span>
+        <span class="hud-value" id="stat-streak">0</span>
+      </div>
+    </div>
+    <hr class="divider"/>
+    <button class="neon-btn" onclick="location.reload()" aria-label="Play again">↺ PLAY AGAIN</button>
+  </div>
+
+</div>
+
+<script>
+  // ─── Constants ────────────────────────────────────────────────────────────
+  const QUESTIONS_PER_LEVEL = 8;
+  const TIMER_SECONDS = 15;
+  const MAX_SCORE = QUESTIONS_PER_LEVEL * 1 + QUESTIONS_PER_LEVEL * 2; // 24 pts max
+
+  // ─── Game State ───────────────────────────────────────────────────────────
+  let currentLevel  = 1;
+  let score         = 0;
+  let questionIndex = 0;
+  let questions     = [];
+  let timerInterval = null;
+  let timeLeft      = TIMER_SECONDS;
+  let streak        = 0;
+  let maxStreak     = 0;
+  let correctCount  = 0;
+  let wrongCount    = 0;
+
+  // ─── Utility ──────────────────────────────────────────────────────────────
+  function randomInt(min, max) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
+
+  // ─── Question Generators ──────────────────────────────────────────────────
+  function generateLevel1Question() {
+    const a = randomInt(1, 20), b = randomInt(1, 20);
+    const op = Math.random() > 0.5 ? '+' : '-';
+    return { text: `${a} ${op} ${b}`, answer: op === '+' ? a + b : a - b };
+  }
+
+  function generateLevel2Question() {
+    const a = randomInt(2, 12), b = randomInt(2, 12);
+    if (Math.random() > 0.5) return { text: `${a * b} ÷ ${a}`, answer: b };
+    return { text: `${a} × ${b}`, answer: a * b };
+  }
+
+  // Generate 4 shuffled answer options including the correct one
+  function generateOptions(answer) {
+    const opts = new Set([answer]);
+    let attempts = 0;
+    while (opts.size < 4 && attempts < 40) {
+      const v = answer + randomInt(-10, 10);
+      if (v !== answer) opts.add(v);
+      attempts++;
+    }
+    return [...opts].sort(() => Math.random() - 0.5);
+  }
+
+  function buildQuestions(level) {
+    return Array.from({ length: QUESTIONS_PER_LEVEL }, () => {
+      const q = level === 1 ? generateLevel1Question() : generateLevel2Question();
+      q.options = generateOptions(q.answer);
+      return q;
+    });
+  }
+
+  // ─── Screen Management ────────────────────────────────────────────────────
+  function show(id) {
+    ['start-screen','quiz-screen','level-complete','game-over'].forEach(s => {
+      document.getElementById(s).style.display = s === id ? 'block' : 'none';
+    });
+  }
+
+  // ─── Timer ────────────────────────────────────────────────────────────────
+  function startTimer() {
+    clearInterval(timerInterval);
+    timeLeft = TIMER_SECONDS;
+    const el = document.getElementById('timer-value');
+    el.textContent = timeLeft;
+    el.className = '';
+
+    timerInterval = setInterval(() => {
+      timeLeft--;
+      el.textContent = timeLeft;
+      if (timeLeft <= 5) el.className = 'urgent';
+      if (timeLeft <= 0) {
+        clearInterval(timerInterval);
+        handleTimeout();
+      }
+    }, 1000);
+  }
+
+  // ─── Timeout handler ──────────────────────────────────────────────────────
+  function handleTimeout() {
+    const q = questions[questionIndex];
+    wrongCount++;
+    streak = 0;
+    updateStreakDisplay();
+
+    document.querySelectorAll('.option-btn').forEach(b => {
+      b.disabled = true;
+      // [MANUAL] Use strict equality on number to handle negative answers correctly
+      if (Number(b.textContent) === q.answer) b.classList.add('correct');
+    });
+
+    const fb = document.getElementById('feedback');
+    fb.textContent = `⏱ TIME UP!  ANSWER: ${q.answer}`;
+    fb.className = 'timeout';
+    document.getElementById('next-btn').style.display = 'inline-block';
+  }
+
+  // ─── Streak display ───────────────────────────────────────────────────────
+  function updateStreakDisplay() {
+    document.getElementById('streak-display').textContent = streak;
+    const badge = document.getElementById('streak-badge');
+    badge.style.display = streak >= 3 ? 'block' : 'none';
+    if (streak > maxStreak) maxStreak = streak;
+  }
+
+  // ─── Progress bar ─────────────────────────────────────────────────────────
+  function updateProgressBar() {
+    document.getElementById('progress-bar').style.width =
+      `${(questionIndex / QUESTIONS_PER_LEVEL) * 100}%`;
+  }
+
+  // ─── Game Flow ────────────────────────────────────────────────────────────
+  function startGame() {
+    currentLevel = 1; score = 0; questionIndex = 0;
+    streak = 0; maxStreak = 0; correctCount = 0; wrongCount = 0;
+    questions = buildQuestions(1);
+    show('quiz-screen');
+    renderQuestion();
+  }
+
+  function startLevel2() {
+    currentLevel = 2; questionIndex = 0;
+    questions = buildQuestions(2);
+    show('quiz-screen');
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    const q = questions[questionIndex];
+    document.getElementById('level-display').textContent = currentLevel;
+    document.getElementById('score-display').textContent = score;
+    document.getElementById('progress-display').textContent = `${questionIndex + 1}/${QUESTIONS_PER_LEVEL}`;
+    document.getElementById('question').textContent = `${q.text} = ?`;
+
+    const fb = document.getElementById('feedback');
+    fb.textContent = '';
+    fb.className = '';
+    document.getElementById('next-btn').style.display = 'none';
+
+    updateProgressBar();
+    updateStreakDisplay();
+    startTimer();
+
+    const optDiv = document.getElementById('options');
+    optDiv.innerHTML = '';
+    q.options.forEach(opt => {
+      const btn = document.createElement('button');
+      btn.className = 'option-btn';
+      btn.textContent = opt;
+      btn.setAttribute('aria-label', `Answer: ${opt}`);
+      btn.onclick = () => checkAnswer(opt, btn);
+      optDiv.appendChild(btn);
+    });
+  }
+
+  function checkAnswer(selected, clickedBtn) {
+    clearInterval(timerInterval);
+    const q = questions[questionIndex];
+    const allBtns = document.querySelectorAll('.option-btn');
+    allBtns.forEach(b => b.disabled = true);
+
+    const fb = document.getElementById('feedback');
+
+    if (selected === q.answer) {
+      const pts = currentLevel === 1 ? 1 : 2;
+      score += pts;
+      correctCount++;
+      streak++;
+      clickedBtn.classList.add('correct');
+      fb.textContent = `✓ CORRECT  +${pts} PT${pts > 1 ? 'S' : ''}`;
+      fb.className = 'correct';
+    } else {
+      wrongCount++;
+      streak = 0;
+      clickedBtn.classList.add('wrong');
+      clickedBtn.classList.add('shake');
+      setTimeout(() => clickedBtn.classList.remove('shake'), 400);
+      document.querySelectorAll('.option-btn').forEach(b => {
+        if (Number(b.textContent) === q.answer) b.classList.add('correct');
+      });
+      fb.textContent = `✗ WRONG  ANSWER: ${q.answer}`;
+      fb.className = 'wrong';
+    }
+
+    document.getElementById('score-display').textContent = score;
+    updateStreakDisplay();
+    document.getElementById('next-btn').style.display = 'inline-block';
+  }
+
+  function nextQuestion() {
+    questionIndex++;
+    if (questionIndex >= QUESTIONS_PER_LEVEL) {
+      clearInterval(timerInterval);
+      if (currentLevel === 1) {
+        document.getElementById('l1-score').textContent = score;
+        show('level-complete');
+      } else {
+        showGameOver();
+      }
+    } else {
+      renderQuestion();
+    }
+  }
+
+  // ─── Game Over summary ────────────────────────────────────────────────────
+  function showGameOver() {
+    document.getElementById('final-score').textContent = score;
+    document.getElementById('stat-correct').textContent = correctCount;
+    document.getElementById('stat-wrong').textContent = wrongCount;
+    document.getElementById('stat-streak').textContent = maxStreak;
+
+    // [MANUAL] Star rating based on score percentage
+    const pct = score / MAX_SCORE;
+    let stars, ratingText, ratingClass;
+
+    if (pct >= 0.85) {
+      stars = '★★★★★'; ratingText = 'GENIUS';    ratingClass = 'genius';
+    } else if (pct >= 0.65) {
+      stars = '★★★★☆'; ratingText = 'SHARP';     ratingClass = 'sharp';
+    } else if (pct >= 0.4) {
+      stars = '★★★☆☆'; ratingText = 'DECENT';    ratingClass = 'decent';
+    } else {
+      stars = '★★☆☆☆'; ratingText = 'TRY AGAIN'; ratingClass = 'tryagain';
+    }
+
+    document.getElementById('star-rating').textContent = stars;
+    const ratingEl = document.getElementById('rating-label');
+    ratingEl.textContent = ratingText;
+    ratingEl.className = `rating ${ratingClass}`;
+
+    show('game-over');
+  }
+</script>
+</body>
+</html>
